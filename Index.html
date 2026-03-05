@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Mapa de Campo - Rede Elétrica</title>
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        body { margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        #map { height: 100vh; width: 100vw; z-index: 1; }
+        
+        /* Painel de Controle Superior */
+        .control-panel {
+            position: absolute; top: 10px; left: 10px; z-index: 1000;
+            background: white; padding: 12px; border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3); width: 260px;
+        }
+
+        .control-panel h4 { margin: 0 0 8px 0; color: #333; font-size: 14px; border-bottom: 1px solid #ddd; padding-bottom: 5px; }
+        
+        input[type="file"] { width: 100%; font-size: 13px; margin-top: 5px; }
+
+        /* Botão de GPS Flutuante */
+        .btn-gps {
+            position: absolute; bottom: 30px; right: 20px; z-index: 1000;
+            background: #ffffff; color: #007bff; border: none;
+            width: 60px; height: 60px; border-radius: 50%;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.4); font-size: 28px;
+            display: flex; align-items: center; justify-content: center;
+            cursor: pointer;
+        }
+        .btn-gps:active { background: #f0f0f0; transform: scale(0.95); }
+    </style>
+</head>
+<body>
+
+    <div class="control-panel">
+        <h4>⚡ Inspetor de Rede (CPFL)</h4>
+        <label style="font-size: 12px; color: #666;">Selecione arquivo .KML</label>
+        <input type="file" id="file-input" accept=".kml">
+    </div>
+
+    <button class="btn-gps" id="gps-button" title="Minha Localização">📍</button>
+
+    <div id="map"></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://api.tiles.mapbox.com/mapbox.js/plugins/leaflet-omnivore/v0.3.1/leaflet-omnivore.min.js"></script>
+
+    <script>
+        // 1. Configuração do Mapa com Satélite Esri (Alta Qualidade)
+        const map = L.map('map', {
+            zoomControl: false // Remove botões +/- para sobrar espaço no celular
+        }).setView([-20.9482, -48.4878], 15); // Inicia em Bebedouro/SP
+
+        const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            attribution: 'Esri & Maxar'
+        }).addTo(map);
+
+        // 2. Lógica do GPS (Funcionará via HTTPS no GitHub)
+        const gpsBtn = document.getElementById('gps-button');
+        
+        gpsBtn.onclick = function() {
+            map.locate({setView: true, maxZoom: 18, enableHighAccuracy: true});
+        };
+
+        map.on('locationfound', function(e) {
+            // Cria ou move o marcador de posição
+            if (window.myLocation) { map.removeLayer(window.myLocation); }
+            window.myLocation = L.circleMarker(e.latlng, {
+                radius: 10, color: 'white', fillColor: '#007bff', fillOpacity: 1, weight: 3
+            }).addTo(map).bindPopup("Você está aqui").openPopup();
+        });
+
+        map.on('locationerror', function() {
+            alert("Erro: Ative o GPS do celular e aceite a permissão no navegador.");
+        });
+
+        // 3. Importação de Arquivos KML (Leitura local segura)
+        document.getElementById('file-input').onchange = function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                const kmlContent = event.target.result;
+                
+                // Limpa mapas anteriores se existirem
+                if (window.currentKmlLayer) { map.removeLayer(window.currentKmlLayer); }
+
+                // Processa o texto do KML
+                window.currentKmlLayer = omnivore.kml.parse(kmlContent)
+                    .on('ready', function() {
+                        map.fitBounds(window.currentKmlLayer.getBounds());
+                        
+                        // Estilo Técnico: Amarelo destaca bem no satélite
+                        window.currentKmlLayer.setStyle({
+                            color: '#ffff00', 
+                            weight: 3, 
+                            opacity: 0.9 
+                        });
+
+                        // Adiciona Popups automáticos com dados do KML (Nomes de postes, etc)
+                        window.currentKmlLayer.eachLayer(function(layer) {
+                            if (layer.feature.properties && layer.feature.properties.name) {
+                                layer.bindPopup("<b>Equipamento:</b> " + layer.feature.properties.name);
+                            }
+                        });
+                    })
+                    .on('error', function() {
+                        alert("Erro ao ler o KML. Verifique se o arquivo está correto.");
+                    })
+                    .addTo(map);
+            };
+            reader.readAsText(file);
+        };
+    </script>
+</body>
+</html>
